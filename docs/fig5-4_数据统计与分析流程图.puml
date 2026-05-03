@@ -1,0 +1,120 @@
+@startuml 数据统计与分析流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-4 数据统计与分析流程图
+
+start
+:Analysis 组件挂载;
+
+:fetch AI 数据摘要;
+note right #fef3c7
+  apiService.generateSummary(stats, rowCount)
+  后端 /api/ai/summary
+  Gemini → DeepSeek 双引擎
+  失败则返回 "AI 分析暂时不可用"
+end note
+
+if (stats.length > 0) then (是)
+  :自动选择目标变量;
+  note right
+    查找 uniqueCount < 20 且 > 1 的列
+    找到 → 设为 targetCol, mode = anova
+    未找到 → 取最后一列为 target, mode = correlation
+  end note
+else (否)
+  :无统计数据;
+  stop
+endif
+
+:用户选择目标变量 targetCol;
+:用户选择分析方法\nANOVA(分类目标) / Correlation(数值目标);
+:用户调整散点大小和透明度\npointSize(1-10) / pointOpacity(0.1-1.0);
+
+:用户点击"分析"按钮;
+
+partition "handleCalculateImportance" {
+  :setIsCalculating(true);
+  :setTimeout 100ms\n让UI先更新;
+  :调用 getTopFeatures(data, targetCol, analysisMode);
+  note right #fef3c7
+    ANOVA 模式：
+      按目标变量分组
+      计算组间方差/总方差
+      etaSquared = SSB / SST
+     Correlation 模式：
+      计算特征与目标的皮尔逊相关系数
+      取绝对值作为得分
+    返回排序后的 FeatureImportance[]
+  end note
+  :取前3个特征 setTopFeatures(top3);
+  :setIsCalculating(false);
+  :调用 onAnalysisComplete(targetCol, top3);
+}
+
+:通知 App.tsx 分析结果;
+
+if (topFeatures.length >= 3) then (是)
+  :准备 3D 散点图数据;
+  note right
+    MAX_POINTS = 3000
+    等距采样 step = floor(N / 3000)
+    避免类别截断
+  end note
+
+  :按目标变量类别分组;
+  :为每类分配颜色和符号;
+  :Plotly.newPlot -> scatter3d;
+  note right
+    trace: x=feat1, y=feat2, z=feat3
+    marker: size, opacity, color, symbol
+    hovertemplate 显示各维度和类别
+  end note
+
+else (否)
+  :显示"等待分析"提示;
+  :需要至少3个数值特征;
+endif
+
+if (用户切换视图) then (相关性热力图)
+  :隐藏 3D 散点图容器;
+  :显示热力图容器;
+  :调用 calculateCorrelationMatrix(data);
+  note right #fef3c7
+    提取数值列
+    遍历列对计算皮尔逊相关系数
+    r = (nΣxy - ΣxΣy) / √[(nΣx²-(Σx)²)(nΣy²-(Σy)²)]
+    zmin=-1, zmax=1, colorscale=RdBu
+  end note
+  :Plotly.newPlot -> heatmap;
+  note right
+    x/y: 数值列名
+    z: 相关系数矩阵
+    hovertemplate 显示相关系数
+  end note
+
+else (3D 特征图)
+  :隐藏热力图容器;
+  :显示 3D 散点图容器;
+endif
+
+:用户可随时调整目标变量\n或分析方法重新分析;
+
+stop
+@enduml

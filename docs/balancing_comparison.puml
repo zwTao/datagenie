@@ -1,0 +1,139 @@
+@startuml 数据平衡算法效果对比图
+skinparam backgroundColor #FFFFFF
+skinparam component {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam node {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 14
+  FontStyle bold
+  BackgroundColor #e0e7ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+
+title 图5-2 数据平衡算法效果对比图
+
+node "原始不平衡数据" as Original {
+  component "多数类样本 OOOOO OOOOO OOOOO OOOOO OOOOO" as Majority
+  component "少数类样本  ++++" as Minority
+  note right of Majority
+    多数类: 15个样本 (75%)
+    少数类: 5个样本 (25%)
+    类别比例 3:1
+  end note
+}
+
+node "随机过采样 (Oversample)" as Oversample {
+  component "复制少数类样本有放回抽样" as OverMethod
+  component "少数类样本 ++++ + +" as OverResult
+  note right of OverResult
+    复制少数类样本至与多数类数量一致
+    每500个样本分块处理更新进度
+    可能引入过拟合风险
+  end note
+}
+
+node "随机欠采样 (Undersample)" as Undersample {
+  component "随机删除多数类样本" as UnderMethod
+  component "多数类样本 OOOOO 少数类样本  ++++" as UnderResult
+  note right of UnderResult
+    删除多数类样本至与少数类相当
+    先随机打乱再删除保证代表性
+    可能丢失有价值信息
+  end note
+}
+
+node "SMOTE 合成采样" as Smote {
+  component "特征空间线性插值" as SmoteMethod
+  note right of SmoteMethod
+    为每个少数类样本找k=5个最近邻
+    在两样本连线上随机取点
+    x_new = x_i + lambda * (x_neighbor - x_i)
+    lambda in [0,1]
+  end note
+}
+
+node "ADASYN 自适应采样" as Adasyn {
+  component "按学习难度自适应生成" as AdasynMethod
+  note right of AdasynMethod
+    计算每个少数类样本的k近邻
+    统计其中多数类占比 -> 权重
+    权重归一化 -> 分配生成数量
+    边界难分样本生成更多合成样本
+  end note
+}
+
+node "Borderline-SMOTE" as Borderline {
+  component "仅对边界样本合成" as BorderlineMethod
+  note right of BorderlineMethod
+    遍历少数类样本检查k近邻
+    多数类邻居 >= 3 且 < 5 -> 边界样本
+    仅对边界样本应用SMOTE合成
+    忽略安全样本和噪声样本
+  end note
+}
+
+node "SMOTE-NC 混合数据采样" as SmoteNC {
+  component "数值+分类特征混合合成" as SmoteNCMethod
+  note right of SmoteNCMethod
+    数值特征: 标准线性插值
+    分类特征: 邻居投票取众数
+    距离度量: 归一化欧氏+汉明距离
+    支持混合数据类型平衡
+  end note
+}
+
+' 数据流向
+Original --> Oversample
+Original --> Undersample
+Original --> Smote
+Original --> Adasyn
+Original --> Borderline
+Original --> SmoteNC
+
+' 算法分类标注
+note top of Original
+  **输入**: 类别不平衡数据集
+  **目标**: 使各类别样本数量均衡
+end note
+
+note bottom of Oversample
+  **优点**: 简单直接, 实现容易
+  **缺点**: 可能过拟合, 无新样本信息
+end note
+
+note bottom of Undersample
+  **优点**: 减少数据量, 训练更快
+  **缺点**: 可能丢失重要样本
+end note
+
+note bottom of Smote
+  **优点**: 生成新样本, 泛化性好
+  **缺点**: 仅支持数值特征
+end note
+
+note bottom of Adasyn
+  **优点**: 聚焦边界难分样本
+  **缺点**: 对噪声敏感
+end note
+
+note bottom of Borderline
+  **优点**: 高质量合成样本
+  **缺点**: 计算开销较大
+end note
+
+note bottom of SmoteNC
+  **优点**: 支持混合数据类型
+  **缺点**: 分类特征取众数可能不够精确
+end note
+
+@enduml

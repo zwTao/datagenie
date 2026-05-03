@@ -1,0 +1,137 @@
+@startuml 缺失值补全流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-6 缺失值补全流程图
+
+start
+:Imputation 组件挂载;
+:筛选出含缺失值的列\ncolumnsWithMissing = stats.filter(missingCount > 0);
+
+if (columnsWithMissing.length > 0) then (有缺失值)
+  :初始化每列策略为 "none"\nstrategies = [{column, method: 'none'}];
+
+  :获取AI推荐策略;
+  note right #fef3c7
+    apiService.getImputationRecommendations(stats)
+    POST /api/ai/recommend/imputation
+    Gemini → DeepSeek 双引擎
+    返回 {column, method, reason}
+  end note
+
+  if (API推荐成功?) then (是)
+    :应用AI推荐的策略\n自动设置每列的 method 和 reason;
+  else (否)
+    :降级调用本地\ngetImputationRecommendations(stats);
+    :应用本地推荐的策略;
+  endif
+
+  :展示详细配置表格\n列名 / 缺失数 / 数据类型 / 策略;
+
+  :用户调整策略;
+
+  partition "三种全局策略快速选择" {
+    if (用户选择) then (统计填充)
+      :数值列→mean\n文本列→mode;
+    else (非统计填充)
+      if (选择) then (删除行)
+        :所有列→drop;
+      else (常数填充)
+        :数值列→fill_zero\n文本列→mode;
+      endif
+    endif
+  }
+
+  :用户逐列选择策略\ndrop / mean / median / mode / fill_zero;
+
+  :用户点击"应用并继续";
+
+  partition "handleImputationApply" {
+    :setIsProcessing(true)\nsetProcessingTitle('正在填充缺失值');
+    :ProcessingModal 显示进度条;
+    :模拟进度 0%~100%\n每10%更新一次UI;
+    note right
+      await new Promise(r => setTimeout(r, 100))
+      for i in range(0, 100, 10)
+        setProgress(i)
+    end note
+
+    :apiService.impute(currentData, strategies);
+    note right
+      POST /api/impute
+      body: { data, strategies }
+      后端 → calculateStatistics
+      → applyImputation
+    end note
+
+    if (后端成功?) then (是)
+      :获取 result.data;
+    else (失败)
+      :导入本地 applyImputation\nimport('./services/dataUtils');
+    endif
+
+    partition "applyImputation 核心逻辑" {
+      :deepCopy 数据\nJSON.parse(JSON.stringify(data));
+
+      :Phase 1: Drop Phase;
+      note right
+        收集所有 method='drop' 的列
+        过滤掉这些列中含 null/""/undefined 的行
+        processed = processed.filter(row =>
+          !dropCols.some(col => row[col]为空))
+      end note
+
+      :Phase 2: Fill Phase;
+      note right
+        for i in 0..totalRows:
+          遍历每行的每策略:
+          if 值为空:
+            mean → colStat.mean.toFixed(2)
+            median → colStat.median
+            mode → colStat.mode
+            fill_zero → 0
+          每500行 yieldToMain()
+          更新进度 onProgress(i/totalRows)
+      end note
+
+      :返回 processed 数据;
+    }
+
+    :writeSnapshot(BALANCING, result.data)\n分块500行/块写入IndexedDB;
+    :更新 availableSteps\n添加 BALANCING 步骤;
+    :saveSession 保存会话元数据;
+    note right
+      fileName, currentStep: BALANCING
+      rowCount, columns, timestamp
+    end note
+
+    :setStep(ProcessingStep.BALANCING)\n导航到数据平衡步骤;
+  }
+
+else (无缺失值)
+  :显示"数据已清洗"提示\n绿色成功状态;
+  if (用户点击"继续进行平衡") then (是)
+    :onApply([]) 空策略;
+    :直接导航到数据平衡步骤;
+    stop
+  endif
+endif
+
+stop
+@enduml

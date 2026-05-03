@@ -1,0 +1,229 @@
+@startuml 数据平衡模块时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+
+title 图5-9 数据平衡模块时序图
+
+actor "用户" as User
+participant "Balancing.tsx\n数据平衡组件" as Balancing
+participant "apiService.ts\n后端API封装" as API
+participant "geminiService.ts\nAI推理引擎" as Gemini
+participant "App.tsx\n会话管理" as App
+participant "dataUtils.ts\n平衡算法引擎" as Utils
+participant "后端 /api/balance\nExpress路由" as Backend
+participant "storageService.ts\nIndexedDB存储" as Storage
+database "IndexedDB\n浏览器本地数据库" as DB
+participant "Recharts\n可视化库" as Chart
+
+== 1. 组件挂载与目标检测 ==
+
+User -> App : 导航到"数据平衡"步骤
+activate App
+
+App -> Balancing : <Balancing stats={stats}\n  data={currentData}\n  onApply={handleBalancingApply} />
+activate Balancing
+
+Balancing -> Balancing : potentialTargets =\nstats.filter(s => s.uniqueCount<20 && s.uniqueCount>1)
+
+alt 无有效分类目标
+  Balancing -> User : 提示"未找到适合分类平衡的目标列"
+  User -> Balancing : 点击"跳过此步骤"
+  Balancing --> App : onSkip()
+  App -> App : setStep(EXPORT)
+else 存在分类目标
+  Balancing -> Balancing : setSelectedTarget(potentialTargets[0])
+end
+
+== 2. 类别分布统计 ==
+
+Balancing -> Balancing : useEffect[selectedTarget]
+note right #f8fafc
+  遍历 data 每行
+  counts[String(row[target])]++
+  得到原始分布
+end note
+
+Balancing -> Balancing : setRawDistribution(counts)
+Balancing -> Balancing : chartData =\nObject.entries(counts).map({name, value})
+Balancing -> Balancing : setDistribution(chartData)
+
+Balancing -> Balancing : 排序取少数类\nsorted = 按count升序
+Balancing -> Balancing : setTargetClass(sorted[0])
+
+== 3. 饼图可视化 ==
+
+Balancing -> Chart : 传入 distribution
+activate Chart
+
+Chart -> Chart : <ResponsiveContainer>\n  <PieChart>\n    <Pie data={distribution}>\n    <Cell fill={COLORS[i%5]}>
+Chart -> Chart : label={ name + percent }
+Chart -> Chart : Tooltip + Legend
+
+Chart --> Balancing : 渲染饼图
+deactivate Chart
+
+Balancing -> User : 展示类别分布饼图
+
+== 4. AI 策略推荐 ==
+
+Balancing -> Balancing : hasNumeric =\nstats.some(number && !==target)
+Balancing -> Balancing : hasCategorical =\nstats.some(string && !==target)
+
+Balancing -> API : apiService.getBalancingRecommendation(\n  targetColumn, counts,\n  hasNumeric, hasCategorical)
+activate API
+
+API -> Backend : POST /api/ai/recommend/balancing\nbody: {targetColumn, distribution,\n  hasNumericFeatures, hasCategoricalFeatures}
+activate Backend
+
+Backend -> Backend : getBalancingRecommendation()
+
+alt Gemini 可用
+  Backend --> Gemini : Gemini 结构化输出
+  Gemini -->> Backend : {method, reason} JSON
+else Gemini 失败
+  Backend --> Backend : 降级 DeepSeek
+end
+
+Backend -->> API : recommendation {method, reason}
+deactivate Backend
+
+API -->> Balancing : recommendation
+deactivate API
+
+alt 推荐成功
+  Balancing -> Balancing : setRecommendation(rec)
+  Balancing -> Balancing : setSelectedMethod(rec.method)
+  Balancing -> User : AI 建议标签\n+ 推荐理由文本
+else API 失败
+  Balancing -> Balancing : getBalancingRecommendation() 本地
+  Balancing -> Balancing : setRecommendation(本地结果)
+end
+
+== 5. 用户配置策略 ==
+
+User -> Balancing : 选择平衡策略 (radio)
+Balancing -> Balancing : setSelectedMethod(method)
+
+alt method != 'none'
+  Balancing -> Balancing : 展开"目标类别"下拉
+  User -> Balancing : 选择少数类 targetClass
+end
+
+== 6. 提交数据平衡 ==
+
+User -> Balancing : 点击"应用策略"
+Balancing --> App : onApply(targetCol, method, targetClass)
+deactivate Balancing
+
+activate App
+App -> App : setIsProcessing(true)
+App -> App : ProcessingModal 进度 0%~100%
+
+App -> API : apiService.balance(currentData, targetCol, method)
+activate API
+
+API -> Backend : POST /api/balance\nbody: {data, targetColumn, method}
+activate Backend
+
+Backend -> Backend : applyBalancing(data, targetColumn, method, onProgress)
+
+note right #f8fafc
+  Step 1: 按 targetColumn 分组
+  groups[c].push(row)
+
+  Step 2: 加入多数类
+  pushBatch(result, groups[c])
+
+  Step 3: 平衡少数类
+  needed = maxCount - minCount
+end note
+
+alt oversample
+  Backend -> Backend : 随机复制 minority 样本\nMath.floor(Math.random() * len)
+else smote / smote-nc
+  Backend -> Backend : findKNNMixed(k=5)\ngenerateSyntheticSampleMixed
+  note right
+    数值: root + gap * diff
+    分类: 邻居众数投票
+    gap = Math.random()
+  end note
+else borderline-smote
+  Backend -> Backend : Danger Zone 检测\n多数类邻居>=3且<5
+  Backend -> Backend : findKNNMixed + generateSynthetic
+else adasyn
+  Backend -> Backend : 自适应权重计算
+  Backend -> Backend : 按权重生成合成样本
+else undersample
+  Backend -> Backend : 打乱多数类排序\n保留 minority.length 条
+end
+
+Backend -> Backend : 计算平衡后分布
+Backend -->> API : {data, originalRowCount,\n  processedRowCount, distribution}
+deactivate Backend
+
+alt 后端成功
+  API -->> App : balancedData
+else 后端失败
+  deactivate API
+  App -> Utils : import('./services/dataUtils')
+  activate Utils
+  Utils -> Utils : applyBalancing(data, targetCol, method, onProgress)
+  note right #f8fafc
+    前端 fallback:
+    完全相同的算法逻辑
+    分组 → 多数类 → 平衡
+    每500/200/100行 yieldToMain
+  end note
+  Utils -->> App : processed data
+  deactivate Utils
+end
+
+== 7. 保存结果与导航 ==
+
+App -> Storage : writeSnapshot(EXPORT, result.data)
+activate Storage
+Storage -> Storage : 分块 500行/块写入
+Storage -> DB : IndexedDB 批量事务
+Storage -->> App : 写入完成
+deactivate Storage
+
+App -> App : 更新 availableSteps\n添加 ProcessingStep.EXPORT
+
+App -> Storage : saveSession({fileName,\n  currentStep: EXPORT, rowCount,\n  columns, timestamp, analysisConfig})
+activate Storage
+Storage -> DB : 更新会话元数据
+deactivate Storage
+
+App -> App : setStep(ProcessingStep.EXPORT)
+App -> User : 导航到数据导出步骤
+deactivate App
+
+@enduml

@@ -1,0 +1,112 @@
+@startuml AI双引擎架构设计图
+skinparam backgroundColor #FFFFFF
+skinparam rectangle {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+  RoundCorner 8
+}
+skinparam component {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #e0e7ff
+  RoundCorner 6
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam node {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 13
+  BackgroundColor #dbeafe
+}
+skinparam arrow {
+  Color #4f46e5
+  FontColor #4f46e5
+  FontSize 10
+}
+skinparam interface {
+  BorderColor #4f46e5
+  FontColor #4f46e5
+  FontSize 10
+}
+
+title 图5-12 AI双引擎架构设计图
+
+package "前端浏览器 (React)" as Frontend {
+  rectangle "UI 组件层" as UI {
+    component "AnalysisView" as AV
+    component "ImputationView" as IV
+    component "BalancingView" as BV
+    component "ChatAssistant" as CA
+  }
+
+  rectangle "AI 服务层 (前端)" as FrontAI {
+    component "apiService.ts" as API
+    component "geminiService.ts\nGemini 主引擎" as GEM
+    component "deepseekService.ts\nDeepSeek 备选引擎" as DS
+  }
+
+  AV --> API : 数据摘要
+  IV --> API : 插补推荐
+  BV --> API : 平衡推荐
+  CA --> API : 智能对话
+  CA --> GEM : 降级调用 (catch)
+  GEM --> DS : Gemini 失败后 fallback
+}
+
+node "后端服务器 (Node.js/Express)" as Backend {
+  rectangle "RESTful API 层" as Routes {
+    component "POST /api/ai/summary" as R1
+    component "POST /api/ai/recommend/imputation" as R2
+    component "POST /api/ai/recommend/balancing" as R3
+    component "POST /api/ai/chat" as R4
+  }
+
+  rectangle "AI 服务层 (后端)" as BackAI {
+    component "aiService.ts\nGemini 主引擎" as BGEM
+    component "callDeepSeek()\nDeepSeek 备选引擎" as BDS
+  }
+
+  R1 --> BGEM : generateDatasetSummary()
+  R2 --> BGEM : getImputationRecommendations()
+  R3 --> BGEM : getBalancingRecommendation()
+  R4 --> BGEM : chatWithAgent()
+  BGEM --> BDS : Gemini 失败后 fallback
+}
+
+API --> R1 : fetch /api/ai/summary
+API --> R2 : fetch /api/ai/recommend/imputation
+API --> R3 : fetch /api/ai/recommend/balancing
+API --> R4 : fetch /api/ai/chat
+
+node "云端 AI API" as Cloud {
+  component "Gemini API\n@google/genai\n模型: gemini-2.5-flash" as Gemini
+  component "DeepSeek API\nOpenAI 兼容格式\n模型: deepseek-chat" as DeepSeek
+}
+
+GEM --> Gemini : Google Gemini API
+DS --> DeepSeek : https://api.deepseek.com/v1/chat/completions
+BGEM --> Gemini : GoogleGenerativeAI
+BDS --> DeepSeek : fetch + Authorization
+
+note top of FrontAI
+  前端调用顺序:
+  1. apiService.ts (后端 API)
+  2. 失败 → geminiService.ts
+  3. Gemini 失败 → deepseekService.ts
+end note
+
+note bottom of BackAI
+  后端调用顺序:
+  1. aiService.ts (Gemini)
+  2. Gemini 失败 → callDeepSeek()
+end note
+
+@enduml

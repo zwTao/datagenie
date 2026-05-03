@@ -1,0 +1,105 @@
+@startuml IndexedDB存储结构ER图
+skinparam backgroundColor #FFFFFF
+skinparam entity {
+  BorderColor #1a1a2e
+  BackgroundColor #f0f4ff
+  FontColor #1a1a2e
+  FontSize 12
+}
+skinparam package {
+  BorderColor #4f46e5
+  FontColor #4f46e5
+  FontSize 13
+  BackgroundColor #eef2ff
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title dataGenieDB IndexedDB 存储结构ER图
+
+package "database: dataGenieDB" {
+  
+  package "objectStore: snapshots" {
+    
+    entity "SnapshotMeta" as meta {
+      * key: `${step}_meta`
+      --
+      * totalRows: number
+      * totalChunks: number
+      * columns: string[]
+    }
+    
+    entity "DataChunk" as chunk {
+      * key: `${step}_chunk_N`
+      --
+      * 0..499 rows (DataRow[])
+    }
+    
+    entity "ProcessingStep" as step {
+      UPLOAD
+      ANALYSIS
+      IMPUTATION
+      BALANCING
+      EXPORT
+    }
+    
+    meta ||--o{ chunk : "1个meta对应N个数据块"
+    step ||--|| meta : "每步1个元数据"
+    step ||--o{ chunk : "每步N个数据块"
+  }
+
+  package "objectStore: session" {
+    
+    entity "SessionMetadata" as session {
+      * key: "current"
+      --
+      * fileName: string
+      * currentStep: ProcessingStep
+      * availableSteps: ProcessingStep[]
+      * analysisConfig: AnalysisConfig
+      * timestamp: number
+      * rowCount: number
+      * columns: string[]
+    }
+    
+    session ||--o| step : "currentStep"
+  }
+
+}
+
+entity "浏览器内存" as memory {
+  DataRow[]
+}
+
+chunk }o--o| memory : "readSnapshot合并"
+
+note right of meta
+  meta 结构:
+  {
+    totalRows,    // 数据总行数
+    totalChunks,  // 总块数
+    columns       // 列名列表
+  }
+end note
+
+note right of chunk
+  键模式:
+  ANALYSIS_chunk_0 → 行0-499
+  ANALYSIS_chunk_1 → 行500-999
+  CHUNK_SIZE = 500
+end note
+
+note right of session
+  序列化示例:
+  {
+    fileName: "data.csv"
+    currentStep: "BALANCING"
+    availableSteps: [A,I,B,E]
+    rowCount: 2500
+  }
+end note
+
+@enduml

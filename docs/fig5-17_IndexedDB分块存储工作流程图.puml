@@ -1,0 +1,91 @@
+@startuml IndexedDB分块存储工作流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-17 IndexedDB分块存储工作流程图
+
+start
+
+:openDB() 打开 IndexedDB;
+:创建事务\ntx = db.transaction(snapshots, readwrite);
+
+:计算总块数\ntotalChunks = ceil(N / 500);
+
+partition "分块写入" {
+  :i = 0;
+
+  while (i < data.length) is (循环)
+    :data.slice(i, i + 500) 截取当前块;
+
+    :store.put(chunk, `${step}_chunk_${idx}`);
+    note right #fef3c7
+      每块最多 500 行
+      键名: step_chunk_N
+    end note
+
+    :更新进度条\nonProgress(百分比);
+
+    :i += CHUNK_SIZE;
+  endwhile
+}
+
+:保存元数据\nstore.put(meta, `${step}_meta`);
+note right #fef3c7
+  meta = {
+    totalRows,
+    totalChunks,
+    columns
+  }
+end note
+
+:writeSnapshot 完成;
+
+if (需要读取?) then (是 - readSnapshot)
+  :openDB() 打开 IndexedDB;
+
+  :读取元数据\nstore.get(`${step}_meta`);
+
+  if (meta 存在?) then (是)
+    :预分配固定长度数组\nresult = new Array(meta.totalRows);
+
+    partition "顺序读取" {
+      :offset = 0;
+      :i = 0;
+
+      while (i < meta.totalChunks) is (循环)
+        :读取数据块\nstore.get(`${step}_chunk_${i}`);
+
+        :填充到预分配数组\nfor (j=0; j<chunk.length; j++)\n  result[offset+j] = chunk[j];
+
+        :offset += chunk.length;
+        :i++;
+      endwhile
+    }
+
+    :返回完整数据集\nreturn result;
+  else (无数据)
+    :返回空数组\nreturn [];
+  endif
+
+else (不读取)
+  stop
+endif
+
+stop
+@enduml

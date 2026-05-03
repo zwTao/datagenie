@@ -1,0 +1,114 @@
+@startuml 系统核心算法架构图
+skinparam backgroundColor #FFFFFF
+skinparam component {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam node {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 14
+  FontStyle bold
+  BackgroundColor #e0e7ff
+}
+title 系统核心算法架构图
+
+node "前端算法层 (services/dataUtils.ts)" as Frontend {
+
+  package "数据分析算法" as FA {
+    component "统计特征计算\ncalculateStatistics()" as FStats
+    component "Pearson相关性矩阵\ncalculateCorrelationMatrix()" as FCorr
+    component "特征重要性分析\ngetTopFeatures()" as FImportance
+  }
+
+  package "缺失值补全算法" as FI {
+    component "均值/中位数/众数填充\napplyImputation(mean/median/mode)" as FFill
+    component "零值填充\napplyImputation(fill_zero)" as FZero
+    component "缺失行删除\napplyImputation(drop)" as FDrop
+  }
+
+  package "数据平衡算法" as FB {
+    component "随机过采样\noversample" as FOver
+    component "随机欠采样\nundersample" as FUnder
+    component "SMOTE合成采样\nsmote" as FSmote
+    component "ADASYN自适应\nadasyn" as FAdasyn
+    component "Borderline-SMOTE\nborderline-smote" as FBorder
+    component "SMOTE-NC混合数据\nsmote-nc" as FSmoteNC
+  }
+
+  package "辅助算法" as FH {
+    component "混合距离计算\ngetDistanceMixed()" as FDist
+    component "KNN近邻搜索\nfindKNNMixed()" as FKnN
+    component "合成样本生成\ngenerateSyntheticSampleMixed()" as FGen
+  }
+}
+
+node "后端算法层 (backend/src/utils/dataUtils.ts)" as Backend {
+
+  package "数据分析算法" as BA {
+    component "统计特征计算\ncalculateStatistics()" as BStats
+  }
+
+  package "缺失值补全算法" as BI {
+    component "均值/中位数/众数填充\napplyImputation()" as BFill
+    component "零值填充\napplyImputation()" as BZero
+    component "缺失行删除\napplyImputation()" as BDrop
+  }
+
+  package "数据平衡算法" as BB {
+    component "随机过采样/欠采样" as BOver
+    component "SMOTE系列合成采样" as BSmote
+    component "ADASYN自适应采样" as BAdasyn
+    component "Borderline-SMOTE" as BBorder
+    component "SMOTE-NC混合采样" as BSmoteNC
+  }
+
+  package "辅助算法" as BH {
+    component "混合距离计算\ncalculateMixedDistance()" as BDist
+    component "KNN近邻搜索\nfindKNNMixed()" as BKnN
+    component "合成样本生成\ngenerateSyntheticSampleMixed()" as BGen
+  }
+}
+
+node "统一接口规范" as API {
+  component "函数签名一致" as SameSig
+  component "数据结构一致" as SameData
+  component "返回格式一致" as SameReturn
+}
+
+node "容错切换机制" as Switch {
+  component "try 调用后端API" as TryBackend
+  component "catch 异常捕获" as CatchError
+  component "动态导入前端算法" as LoadFrontend
+  component "返回统一处理结果" as UnifyResult
+}
+
+node "Google Gemini AI增强" as AI {
+  component "AI数据摘要" as AISummary
+  component "AI补全策略推荐" as AIImpute
+  component "AI平衡策略推荐" as AIBalance
+}
+
+' 前后端算法对应关系
+FA --> BA : 相同接口规范
+FI --> BI : 相同接口规范
+FB --> BB : 相同接口规范
+FH --> BH : 相同接口规范
+
+' 容错切换流程
+TryBackend --> CatchError : 网络异常/超时
+CatchError --> LoadFrontend : 降级处理
+LoadFrontend --> UnifyResult
+
+' 用户请求流程
+API --> TryBackend : 优先使用后端计算
+API --> LoadFrontend : 降级使用本地计算
+
+' AI增强
+AISummary --> API
+AIImpute --> API
+AIBalance --> API
+
+@enduml

@@ -1,0 +1,64 @@
+@startuml 数据上传流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-2 数据上传流程图
+
+start
+:用户拖放或点击选择文件;
+
+if (文件格式) then (CSV)
+  :PapaParse 流式解析\nheader + skipEmptyLines + dynamicTyping;
+  :step 回调逐行读取\nallData.push(results.data);
+  if (解析完成?) then (complete)
+    if (allData.length > 0) then (是)
+      :调用 onDataLoaded(allData, fileName);
+      :writeSnapshot(ANALYSIS)\n分块500行/块写入IndexedDB;
+      :writeSnapshot(IMPUTATION)\n分块500行/块写入IndexedDB;
+      :saveSession 保存会话元数据;
+      :setStep(ProcessingStep.ANALYSIS)\n导航到数据分析步骤;
+      stop
+    else (否)
+      :设置错误信息\n"CSV 文件为空";
+    endif
+  else (error)
+    :设置错误信息\n"解析CSV错误";
+  endif
+
+else (非CSV)
+  if (JSON文件?) then (是)
+    :FileReader.readAsText(file);
+    :JSON.parse 解析;
+    if (是对象数组?) then (是)
+      :调用 onDataLoaded(json, fileName);
+      :writeSnapshot(ANALYSIS)\n分块500行/块写入IndexedDB;
+      :writeSnapshot(IMPUTATION)\n分块500行/块写入IndexedDB;
+      :saveSession 保存会话元数据;
+      :setStep(ProcessingStep.ANALYSIS)\n导航到数据分析步骤;
+      stop
+    else (否)
+      :设置错误信息\n"JSON必须是对象数组";
+    endif
+  else (其他格式)
+    :设置错误信息\n"请上传.csv或.json文件";
+  endif
+endif
+
+stop
+@enduml

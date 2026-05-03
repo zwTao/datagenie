@@ -1,0 +1,183 @@
+@startuml 缺失值补全模块时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+
+title 图5-7 缺失值补全模块时序图
+
+actor "用户" as User
+participant "Imputation.tsx\n缺失值补全组件" as Imputation
+participant "apiService.ts\n后端API封装" as API
+participant "geminiService.ts\nAI推理引擎" as Gemini
+participant "App.tsx\n会话管理" as App
+participant "dataUtils.ts\n缺失值补全工具" as Utils
+participant "后端 /api/impute\nExpress路由" as Backend
+participant "storageService.ts\nIndexedDB存储" as Storage
+database "IndexedDB\n浏览器本地数据库" as DB
+
+== 1. 组件挂载与缺失检测 ==
+
+User -> App : 导航到"缺失值补全"步骤
+activate App
+
+App -> Imputation : <Imputation stats={currentStats}\n  onApply={handleImputationApply} />
+activate Imputation
+
+Imputation -> Imputation : columnsWithMissing =\nstats.filter(s => s.missingCount > 0)
+
+alt 无缺失值
+  Imputation -> User : 绿色成功状态\n"数据已清洗!"
+  User -> Imputation : 点击"继续进行平衡"
+  Imputation --> App : onApply([])
+  App -> App : setStep(BALANCING)
+else 存在缺失值
+  Imputation -> Imputation : 初始化 strategies\n每列 method = 'none'
+end
+
+== 2. AI 推荐策略获取 ==
+
+Imputation -> API : apiService.getImputationRecommendations(stats)
+activate API
+
+API -> Backend : POST /api/ai/recommend/imputation\nbody: { statistics }
+activate Backend
+
+Backend -> Backend : getImputationRecommendations(statistics)
+
+alt Gemini 可用
+  Backend --> Gemini : Gemini API\n结构化输出 JSON Schema
+  Gemini -->> Backend : [{column, method, reason}, ...]
+else Gemini 失败
+  Backend --> Backend : 降级到 DeepSeek
+  Backend -->> API : recommendations
+else 全部失败
+  Backend -->> API : {} 空推荐
+end
+
+deactivate Backend
+
+API -->> Imputation : recommendations\n{col: {method, reason}}
+deactivate API
+
+alt 收到推荐
+  Imputation -> Imputation : 自动应用 AI 推荐方法\nsetStrategies(prev =>\n  {method: recs[col].method})
+else 推荐失败
+  Imputation -> Imputation : 使用本地默认策略\n数值→mean，文本→mode
+end
+
+Imputation -> User : 展示详细配置表格\n(列名/缺失数/类型/策略/AI标签)
+
+== 3. 用户配置策略 ==
+
+User -> Imputation : 选择全局策略\n(统计填充/删除行/常数填充)
+activate Imputation
+Imputation -> Imputation : applyBulkStrategy(type)
+Imputation -> User : 批量更新所有列的策略
+deactivate Imputation
+
+User -> Imputation : 逐列选择策略\n(drop/mean/median/mode/fill_zero)
+Imputation -> Imputation : updateStrategy(colName, method)
+Imputation -> User : 更新该列策略显示
+
+User -> Imputation : 悬停查看 AI 推荐理由
+Imputation -> User : 显示 tooltip reason 文本
+
+== 4. 提交缺失值补全 ==
+
+User -> Imputation : 点击"应用并继续"
+Imputation --> App : onApply(strategies)
+deactivate Imputation
+
+activate App
+App -> App : setIsProcessing(true)\nsetProcessingTitle('正在填充缺失值')
+App -> App : ProcessingModal 进度条 0%~100%
+
+App -> API : apiService.impute(currentData, strategies)
+activate API
+
+API -> Backend : POST /api/impute\nbody: { data, strategies }
+activate Backend
+
+Backend -> Backend : calculateStatistics(data)
+Backend -> Backend : applyImputation(data, strategies, stats, onProgress)
+
+note right #f8fafc
+  Phase 1: Drop Phase
+  过滤 dropCols 中含 null 的行
+  Phase 2: Fill Phase
+  逐行逐策略填充缺失值
+  mean/median/mode/fill_zero
+  每500行 yieldToMain
+end note
+
+Backend -->> API : { data, originalRowCount, processedRowCount, progress }
+deactivate Backend
+
+alt 后端成功
+  API -->> App : imputedData
+else 后端失败
+  deactivate API
+  App -> App : console.error(e)
+  App -> Utils : import('./services/dataUtils')
+  activate Utils
+  Utils -> Utils : applyImputation(data, strategies, stats, onProgress)
+  note right #f8fafc
+    Frontend fallback:
+    1. JSON.parse(JSON.stringify(data))
+    2. Drop Phase
+    3. Fill Phase
+    4. 每500行 await yieldToMain()
+    5. onProgress(100)
+  end note
+  Utils -->> App : processed data
+  deactivate Utils
+end
+
+== 5. 保存结果与导航 ==
+
+App -> Storage : writeSnapshot(BALANCING, result.data)
+activate Storage
+Storage -> Storage : 分块 500行/块写入
+Storage -> DB : IndexedDB 事务写入
+Storage -->> App : 写入完成
+deactivate Storage
+
+App -> App : 更新 availableSteps\n添加 ProcessingStep.BALANCING
+
+App -> Storage : saveSession({fileName, currentStep:BALANCING,\n  rowCount, columns, timestamp})
+activate Storage
+Storage -> DB : 更新会话元数据
+deactivate Storage
+
+App -> App : setStep(ProcessingStep.BALANCING)
+App -> User : 导航到数据平衡步骤
+deactivate App
+
+@enduml

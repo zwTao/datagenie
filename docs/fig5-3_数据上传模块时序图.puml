@@ -1,0 +1,151 @@
+@startuml 数据上传模块时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+
+title 图5-3 数据上传模块时序图
+
+actor "用户" as User
+participant "FileUpload.tsx\n上传组件" as FileUpload
+participant "PapaParse\nCSV解析库" as PapaParse
+participant "FileReader\nJSON读取器" as FileReader
+participant "App.tsx\n主应用·状态管理\nhandleDataLoaded" as App
+participant "storageService.ts\nIndexedDB服务\nwriteSnapshot" as Storage
+database "IndexedDB\n浏览器本地数据库" as IndexedDB
+participant "步骤导航\nsetStep" as Navigator
+
+== 用户触发上传 ==
+
+User -> FileUpload : 拖放/点击选择文件
+activate FileUpload
+
+FileUpload -> FileUpload : setLoading(true)\nsetError(null)
+
+== 格式分支：CSV 文件 ==
+
+FileUpload -> PapaParse : Papa.parse(file, {header, dynamicTyping, step, complete})
+activate PapaParse
+
+PapaParse -> PapaParse : step 回调逐行解析
+note right #f8fafc
+  每次解析一行
+  自动类型转换
+  dynamicTyping: true
+  allData.push(results.data)
+end note
+
+PapaParse -> PapaParse : complete 回调解析完成
+PapaParse --> FileUpload : 返回完整 allData
+deactivate PapaParse
+
+== 格式分支：JSON 文件 ==
+
+FileUpload -> FileReader : readAsText(file)
+activate FileReader
+FileReader -> FileReader : onload 读取完成
+FileReader -> FileReader : JSON.parse 解析
+note right #f8fafc
+  校验为对象数组
+  Array.isArray(json)
+end note
+FileReader --> FileUpload : 返回解析结果
+deactivate FileReader
+
+== 数据交付给主应用 ==
+
+FileUpload -> App : onDataLoaded(data, fileName)
+note right #f8fafc
+  data: DataRow[]
+  fileName: string
+end note
+deactivate FileUpload
+
+activate App
+App -> App : setFileName(name)\nsetIsProcessing(true)
+
+== 写入 ANALYSIS 快照 ==
+
+App -> Storage : writeSnapshot(ANALYSIS, data, onProgress)
+activate Storage
+
+loop 分块写入 (chunkSize=500)
+  Storage -> IndexedDB : store.put(chunk, ANALYSIS_chunk_N)
+  Storage -> App : onProgress(进度百分比)
+end loop
+
+Storage -> IndexedDB : store.put(meta, ANALYSIS_meta)
+note right #f8fafc
+  totalRows
+  totalChunks
+  columns
+end note
+Storage --> App : 写入完成
+deactivate Storage
+
+== 写入 IMPUTATION 快照 ==
+
+App -> Storage : writeSnapshot(IMPUTATION, data, onProgress)
+activate Storage
+
+loop 分块写入 (chunkSize=500)
+  Storage -> IndexedDB : store.put(chunk, IMPUTATION_chunk_N)
+  Storage -> App : onProgress(进度百分比)
+end loop
+
+Storage -> IndexedDB : store.put(meta, IMPUTATION_meta)
+Storage --> App : 写入完成
+deactivate Storage
+
+== 保存会话元数据 ==
+
+App -> Storage : saveSession(metadata)
+activate Storage
+Storage -> IndexedDB : store.put(metadata, current)
+note right #f8fafc
+  fileName
+  currentStep: ANALYSIS
+  availableSteps: [ANALYSIS, IMPUTATION]
+  analysisConfig
+  rowCount
+  columns
+  timestamp
+end note
+Storage --> App : 保存完成
+deactivate Storage
+
+== 导航到分析步骤 ==
+
+App -> App : setIsProcessing(false)\nsetProgress(0)
+App -> Navigator : setStep(ANALYSIS)
+deactivate App
+
+Navigator -> User : 页面跳转到数据分析界面
+
+@enduml

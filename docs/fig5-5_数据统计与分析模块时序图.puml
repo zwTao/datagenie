@@ -1,0 +1,190 @@
+@startuml 数据统计与分析模块时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+
+title 图5-5 数据统计与分析模块时序图
+
+actor "用户" as User
+participant "Analysis.tsx\n数据统计与分析组件" as Analysis
+participant "apiService.ts\n后端API封装" as API
+participant "geminiService.ts\nAI推理引擎" as Gemini
+participant "dataUtils.ts\n统计分析工具库" as Utils
+participant "Plotly.js\n可视化库" as Plotly
+database "IndexedDB\n浏览器本地数据库" as IndexedDB
+
+== 1. 组件挂载与 AI 摘要 ==
+
+User -> Analysis : 进入数据分析步骤
+activate Analysis
+
+Analysis -> API : apiService.generateSummary(stats, rowCount)
+note right #f8fafc
+  POST /api/ai/summary
+  body: { statistics, rowCount }
+end note
+
+API -> API : 后端路由 /api/ai/summary
+note right
+  后端 aiService.ts
+  Gemini → DeepSeek 双引擎降级
+end note
+
+alt Gemini 可用
+  API --> Gemini : 调用 Gemini 2.5 Flash
+  Gemini -->> API : 返回 AI 摘要文本
+else Gemini 不可用
+  API --> API : 降级到 DeepSeek
+  API -->> Analysis : 返回 AI 摘要文本
+else 全部失败
+  API -->> Analysis : "AI 分析暂时不可用。"
+end
+
+note over Analysis #f8fafc
+  同时：
+  stats自动选择目标变量
+  查找 uniqueCount < 20 的列
+end note
+
+== 2. 统计指标展示 ==
+
+Analysis -> Analysis : 计算总行数、总列数、缺失值总数
+Analysis -> User : 展示统计卡片\n(行数/列数/缺失值)
+
+== 3. 用户配置分析参数 ==
+
+User -> Analysis : 选择目标变量 targetCol
+User -> Analysis : 选择分析方法 (ANOVA/Correlation)
+User -> Analysis : 点击"分析"按钮
+
+== 4. 特征重要性计算 ==
+
+Analysis -> Analysis : setIsCalculating(true)
+Analysis -> Analysis : setTimeout 100ms\n让UI先更新
+
+Analysis -> Utils : getTopFeatures(data, targetCol, analysisMode)
+activate Utils
+
+note right #f8fafc
+  ANOVA 模式：
+   按目标类别分组
+   计算组内均值与全局均值
+   etaSquared = SSB / SST
+   返回 [0,1] 归一化得分
+
+  Correlation 模式：
+   标准化特征值 Min-Max
+   计算皮尔逊相关系数
+   取绝对值 |r| 作为得分
+end note
+
+Utils --> Analysis : FeatureImportance[]\n按 score 降序排列
+deactivate Utils
+
+Analysis -> Analysis : 取 top3 特征\nsetTopFeatures(ranked.slice(0,3))
+Analysis -> Analysis : setIsCalculating(false)
+Analysis -> Analysis : onAnalysisComplete(targetCol, top3)
+
+== 5. 3D 散点图渲染 ==
+
+Analysis -> Analysis : 准备 plotData\n等距采样 MAX_POINTS=3000
+
+alt topFeatures >= 3
+
+loop 每个目标类别
+  Analysis -> Analysis : 按类别过滤数据
+  Analysis -> Analysis : 分配颜色和符号\ncolors[idx%10], symbols[idx%7]
+end
+
+Analysis -> Plotly : Plotly.newPlot(scatter3d)
+note right #f8fafc
+  traces: 每类一条 trace
+  x=feat1, y=feat2, z=feat3
+  marker: {size, opacity, color, symbol}
+  layout: {scene, legend, margin}
+  hovertemplate 显示三个维度和类别
+end note
+
+Plotly --> Analysis : 渲染 3D 散点图到 DOM
+Plotly -> Plotly : plotContainerRef.current
+
+else topFeatures < 3
+  Analysis -> User : 显示"等待分析"提示
+end
+
+== 6. 视图切换：相关性热力图 ==
+
+User -> Analysis : 切换到"相关性热力图"
+
+Analysis -> Utils : calculateCorrelationMatrix(data)
+activate Utils
+
+note right #f8fafc
+  提取所有数值列
+  遍历列对 (i,j)
+  Pearson:
+  r = (nΣxy-ΣxΣy)/√[(nΣx²-(Σx)²)(nΣy²-(Σy)²)]
+  构建 matrix[i][j]
+  zmin=-1, zmax=1
+end note
+
+Utils --> Analysis : CorrelationMatrix{x, y, z}
+deactivate Utils
+
+note over Analysis #f8fafc
+  Plotly.purge(3D散点图)
+  隐藏 scatter 容器
+  显示 heatmap 容器
+end note
+
+Analysis -> Plotly : Plotly.newPlot(heatmap)
+note right #f8fafc
+  trace: type=heatmap
+  colorscale=RdBu
+  zmin=-1, zmax=1
+  hovertemplate 显示相关系数
+  xaxis: tickangle=-45
+end note
+
+Plotly --> Analysis : 渲染热力图到 DOM
+Plotly -> Plotly : heatmapContainerRef.current
+
+Analysis -> User : 展示数值特征相关性热力图
+
+== 7. 持续交互 ==
+
+User -> Analysis : 调整目标变量/方法
+User -> Analysis : 再次点击"分析"
+Analysis -> Analysis : 重新计算 getTopFeatures
+Analysis -> Plotly : Plotly.purge 旧图
+Analysis -> Plotly : Plotly.newPlot 新图
+Analysis -> User : 更新特征排行与3D图
+
+@enduml

@@ -1,0 +1,168 @@
+@startuml 数据导出模块时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+
+title 图5-11 数据导出模块时序图
+
+actor "用户" as User
+participant "ExportView.tsx\n数据导出组件" as Export
+participant "storageService.ts\nIndexedDB存储" as Storage
+participant "App.tsx\n会话管理" as App
+database "IndexedDB\n浏览器本地数据库" as DB
+participant "Plotly.js\n可视化库" as Plotly
+participant "PapaParse\nCSV解析库" as Papa
+
+== 1. 组件挂载与数据加载 ==
+
+User -> App : 导航到"导出"步骤
+
+alt 跳过平衡步骤
+  App -> App : handleSkipBalancing()
+  activate App
+  App -> Storage : writeSnapshot(EXPORT, currentData, onProgress)
+  activate Storage
+  Storage -> DB : 分块 500行/块写入
+  Storage -->> App : 写入完成
+  deactivate Storage
+  App -> Storage : saveSession(currentStep: EXPORT,\n  rowCount, columns, timestamp)
+  Storage -> DB : 更新会话元数据
+  App -> App : setStep(ProcessingStep.EXPORT)
+  deactivate App
+end
+
+App -> Export : <ExportView analysisConfig={analysisConfig} />
+activate Export
+
+Export -> Export : useEffect(() => { load() }, [])
+
+Export -> Storage : readSnapshot(ProcessingStep.ANALYSIS)
+Export -> Storage : readSnapshot(ProcessingStep.EXPORT)
+activate Storage
+
+Storage -> DB : IndexedDB 读取 ANALYSIS 快照
+Storage -> DB : IndexedDB 读取 EXPORT 快照
+DB -->> Storage : originalData (原始数据)
+DB -->> Storage : processedData (处理后数据)
+Storage -->> Export : [orig, proc]
+
+deactivate Storage
+
+Export -> Export : setOriginalData(orig)\nsetProcessedData(proc)\nsetLoading(false)
+
+alt loading === true
+  Export -> User : 旋转加载动画\nRefreshCw animate-spin
+else loading === false
+  Export -> User : 绿色成功状态\nCheckCircle + "处理完成！"
+end
+
+== 2. 行数对比展示 ==
+
+Export -> Export : 渲染统计数据卡片
+Export -> User : 原始行数: originalData.length
+Export -> User : 处理后行数: processedData.length
+note right #f8fafc
+  绿色标签标记"最新"
+  显示 +N 生成 或 -N 移除
+end note
+
+== 3. 3D 散点图对比 ==
+
+Export -> Export : useEffect + setTimeout 100ms\n检查 targetCol 和 topFeatures >= 3
+
+alt 有分析配置
+  Export -> Export : 等距采样 MAX_POINTS=2000
+
+  Export -> Plotly : 左图: Plotly.newPlot(originalPlotRef,\n  scatter3d traces, layout)
+  activate Plotly
+  note right #f8fafc
+    traces: 按 uniqueClasses 分组
+    每种颜色/符号一条 trace
+    x=feat1, y=feat2, z=feat3
+    marker.size=3, opacity=0.7
+    hovertemplate 显示类别
+  end note
+  Plotly --> Export : 原始数据 3D 散点图
+  deactivate Plotly
+
+  Export -> Plotly : 右图: Plotly.newPlot(processedPlotRef,\n  scatter3d traces, layout)
+  activate Plotly
+  note right #f8fafc
+    相同配置
+    title: "生成/平衡后分布"
+    aspectmode: cube
+    displayModeBar: false
+  end note
+  Plotly --> Export : 处理后数据 3D 散点图
+  deactivate Plotly
+
+  Export -> User : 分布对比可视化
+else 特征不足
+  Export -> User : 不显示分布对比区域
+end
+
+== 4. 下载导出 ==
+
+Export -> Export : 渲染深色下载面板
+
+alt 用户点击"下载 CSV"
+  Export -> Export : downloadCSV()
+  Export -> Papa : Papa.unparse(processedData)
+  activate Papa
+  note right
+    header: true
+    dynamicTyping: false
+    全部数据转为CSV字符串
+  end note
+  Papa -->> Export : csv 字符串
+  deactivate Papa
+
+  Export -> Export : new Blob([csv], {type: text/csv})
+  Export -> Export : URL.createObjectURL(blob)
+  Export -> Export : document.createElement('a')
+  Export -> Export : link.download = 'processed_data.csv'
+  Export -> Export : link.click()
+  Export -> Export : document.body.removeChild(link)
+  Export -> User : 浏览器下载 processed_data.csv
+
+else 用户点击"下载 JSON"
+  Export -> Export : downloadJSON()
+  Export -> Export : JSON.stringify(processedData, null, 2)
+  Export -> Export : new Blob([json], {type: application/json})
+  Export -> Export : URL.createObjectURL(blob)
+  Export -> Export : link.download = 'processed_data.json'
+  Export -> Export : link.click()
+  Export -> User : 浏览器下载 processed_data.json
+end
+
+Export -> Export : URL.revokeObjectURL(url)
+User -> Export : 停留在导出页面\n或返回上一步骤
+
+@enduml

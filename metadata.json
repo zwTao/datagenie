@@ -1,0 +1,5 @@
+{
+  "name": " Intelligent Data Agent",
+  "description": "An AI-powered agent for automated data analysis, cleaning, imputation, and class balancing.",
+  "requestFramePermissions": []
+}

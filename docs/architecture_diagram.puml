@@ -1,0 +1,140 @@
+@startuml 系统总体架构设计图
+skinparam backgroundColor #FFFFFF
+skinparam component {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam node {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 14
+  FontStyle bold
+  BackgroundColor #e0e7ff
+}
+
+title 系统总体架构设计图
+
+node "用户浏览器（前端）" as Frontend {
+
+  component "Vite 构建工具" as Vite
+  component "React 19 + TypeScript" as React
+
+  package "用户界面层" as UI {
+    component "文件上传" as FileUpload
+    component "数据分析" as Analysis
+    component "缺失值补全" as Imputation
+    component "数据平衡" as Balancing
+    component "AI助手" as ChatAssistant
+    component "数据导出" as ExportView
+    component "进度模态框" as ProcessingModal
+  }
+
+  package "核心服务层" as Services {
+    component "API服务\napiService.ts" as ApiService
+    component "AI服务\ngeminiService.ts" as GeminiService
+    component "数据处理\ndataUtils.ts" as DataUtils
+  }
+
+  package "状态管理层" as State {
+    component "全局状态\nApp.tsx" as AppState
+    component "历史快照\nsnapshots" as Snapshots
+    component "IndexedDB\n本地存储" as IndexedDB
+  }
+}
+
+node "网络层" as Network {
+  component "HTTP RESTful API" as HTTP
+  component "WebSocket" as WS
+  component "CORS 跨域策略" as CORS
+}
+
+node "后端服务器" as Backend {
+  component "Express 框架" as Express
+
+  package "配置层 Config" as Config {
+    component "环境变量\nconfig/index.ts" as EnvConfig
+    component "CORS白名单" as CorsConfig
+  }
+
+  package "路由层 Routes" as Routes {
+    component "analyze\n/api/analyze" as RouteAnalyze
+    component "impute\n/api/impute" as RouteImpute
+    component "balance\n/api/balance" as RouteBalance
+    component "ai\n/api/ai" as RouteAI
+  }
+
+  package "服务层 Services" as BServices {
+    component "数据分析服务" as BAnalyze
+    component "缺失值补全服务" as BImpute
+    component "数据平衡服务" as BBalance
+    component "AI集成服务" as BAI
+  }
+
+  package "中间件层" as Middleware {
+    component "安全头 helmet" as Helmet
+    component "日志 morgan" as Morgan
+    component "异常处理" as ErrorHandler
+  }
+
+  component "WebSocket服务\nwebsocket.ts" as WSService
+}
+
+node "外部AI服务" as External {
+  component "Google Gemini Pro" as Gemini
+}
+
+' 前端内部关系
+FileUpload --> ApiService
+Analysis --> ApiService
+Analysis --> DataUtils
+Imputation --> ApiService
+Imputation --> DataUtils
+Balancing --> ApiService
+Balancing --> DataUtils
+ChatAssistant --> GeminiService
+ProcessingModal --> WS
+
+' 前端状态管理
+FileUpload --> AppState
+Analysis --> AppState
+Imputation --> AppState
+Balancing --> AppState
+ExportView --> AppState
+AppState --> Snapshots
+AppState --> IndexedDB
+
+' 前端到网络层
+ApiService --> HTTP
+GeminiService --> HTTP
+
+' 网络层到后端
+HTTP --> RouteAnalyze
+HTTP --> RouteImpute
+HTTP --> RouteBalance
+HTTP --> RouteAI
+
+' 后端内部关系
+RouteAnalyze --> BAnalyze
+RouteImpute --> BImpute
+RouteBalance --> BBalance
+RouteAI --> BAI
+BAnalyze --> Express
+BImpute --> Express
+BBalance --> Express
+BAI --> Express
+Express --> Helmet
+Express --> Morgan
+Express --> ErrorHandler
+Express --> EnvConfig
+Express --> CorsConfig
+BAI --> WSService
+
+' 后端到外部AI
+BAI --> Gemini
+
+' 本地降级策略
+GeminiService ..> Gemini : 直连调用（降级）
+
+@enduml

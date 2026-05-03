@@ -1,0 +1,103 @@
+@startuml AI服务调用时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-13 AI服务调用时序图
+
+participant "视图组件\nAnalysisView/ImputationView\n/BalancingView/ChatAssistant" as View
+participant "apiService.ts\n前端API桥接层" as API
+participant "geminiService.ts\n前端Gemini引擎" as GEM
+participant "deepseekService.ts\n前端DeepSeek引擎" as DS
+participant "后端 Express 路由\nPOST /api/ai/*" as Route
+participant "aiService.ts\n后端AI引擎" as BAI
+
+== 1. 前端优先调用后端 API ==
+
+View -> API : 调用 apiService.xxx()
+note right
+  generateSummary()
+  getImputationRecommendations()
+  getBalancingRecommendation()
+  chatWithAgent()
+end note
+
+API -> Route : fetch → POST /api/ai/{summary|recommend/*|chat}
+
+Route -> BAI : 调用 aiService 对应方法
+
+alt Gemini 可用 (有 apiKey)
+  BAI -> BAI : GoogleGenerativeAI(apiKey)
+  BAI -> BAI : model.generateContent(prompt)
+  note right #f8fafc
+    数据集摘要 / 插补推荐
+    / 平衡推荐 / 智能对话
+  end note
+  BAI --> Route : 返回 AI 响应
+else Gemini 失败 (catch)
+  BAI -> BAI : callDeepSeek(prompt)
+  note right #f8fafc
+    全部失败时返回 "AI 分析暂时不可用。"
+  end note
+  BAI --> Route : 返回 AI 响应
+end
+
+Route --> API : JSON { response | summary | recommendations }
+API --> View : 返回数据
+
+== 2. 后端不可用时降级前端直连 ==
+
+alt API 请求失败 (catch)
+  View -> GEM : 调用 geminiService.xxx()
+  note right
+    与后端 aiService 功能完全一致
+    相同的 Gemini → DeepSeek 容错
+  end note
+
+  GEM -> GEM : ai.models.generateContent()\nGemini 主引擎
+  note right #f8fafc
+    使用 @google/genai 库
+    模型: gemini-2.5-flash
+    支持 responseSchema 约束
+  end note
+
+  GEM -> DS : Gemini 失败后调用\ndeepseekService.xxx()
+  DS -> DS : fetch + Authorization
+  note right #f8fafc
+    温度 0.3 / 最大 2048 tokens
+    prompt + systemPrompt 结构
+  end note
+  DS --> GEM : 返回 AI 响应
+  GEM --> View : 返回 AI 响应\n(全部失败则返回错误提示)
+else API 请求成功
+  View -> View : 使用后端返回的结果\n不触发降级
+end
+
+note right of View
+  四种 AI 功能共享相同调用模式:
+  1. apiService 后端 API Gemini/DeepSeek
+  2. catch geminiService Gemini/DeepSeek
+end note
+
+@enduml

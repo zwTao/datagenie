@@ -1,0 +1,74 @@
+@startuml 智能对话助手流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-12 智能对话助手流程图
+
+start
+:ChatAssistant 组件挂载\nisOpen = false;
+
+:用户点击浮动按钮\nisOpen = !isOpen;
+
+if (isOpen) then (打开)
+  :渲染聊天窗口\nHeader + Messages + Input;
+  :显示初始问候语\n"你好！我是 DataGenie 数据助手...";
+  :滚动到底部\nscrollToBottom();
+else (关闭)
+  :收起聊天窗口;
+  stop
+endif
+
+:用户输入消息\nhandleSend();
+
+:添加用户消息到列表\nsetMessages([..., userMsg]);
+
+:清空输入框\nsetInput('');
+
+:显示打字动画\nsetIsTyping(true);
+
+:格式化历史消息\nhistory.map(role: user/assistant, content);
+
+:请求远程 API\napiService.chatWithAgent(history, input, stats);
+note right #fef3c7
+  POST /api/ai/chat
+  body: { history, userMessage, contextStats }
+end note
+
+if (API 成功?) then (是)
+  :添加 AI 回复\nsetMessages([..., {role:model, text}]);
+else (失败)
+  :降级本地引擎\nchatWithAgent(messages, input, stats);
+  note right
+    Gemini → DeepSeek 双引擎
+  end note
+  if (本地成功?) then (是)
+    :添加 AI 回复;
+  else (失败)
+    :添加错误提示\n"抱歉，遇到了一些错误。";
+  endif
+endif
+
+:隐藏打字动画\nsetIsTyping(false);
+
+:自动滚动到底部\nscrollToBottom();
+
+:用户继续提问或关闭;
+
+stop
+@enduml

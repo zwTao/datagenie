@@ -1,0 +1,11 @@
+age,gender,income,education,loan_status
+25,Male,50000,Bachelor,Approved
+30,,60000,Master,Approved
+35,Female,,PhD,Denied
+40,Male,80000,,Approved
+45,,90000,Bachelor,Denied
+50,Female,100000,Master,Approved
+55,Male,110000,PhD,
+60,Female,120000,Bachelor,Denied
+65,Male,,Master,Approved
+70,Female,140000,PhD,Denied

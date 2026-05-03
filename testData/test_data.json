@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "name": "John Doe",
+    "age": 25,
+    "salary": 50000,
+    "department": "Engineering",
+    "hired": true
+  },
+  {
+    "id": 2,
+    "name": "Jane Smith",
+    "age": 30,
+    "salary": 60000,
+    "department": "Marketing",
+    "hired": true
+  },
+  {
+    "id": 3,
+    "name": "Bob Johnson",
+    "age": 35,
+    "salary": null,
+    "department": "Finance",
+    "hired": false
+  },
+  {
+    "id": 4,
+    "name": "Alice Brown",
+    "age": null,
+    "salary": 70000,
+    "department": "Engineering",
+    "hired": true
+  },
+  {
+    "id": 5,
+    "name": "Charlie Davis",
+    "age": 40,
+    "salary": 80000,
+    "department": null,
+    "hired": true
+  }
+]

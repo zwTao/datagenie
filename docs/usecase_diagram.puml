@@ -1,0 +1,78 @@
+@startuml 系统用例图
+skinparam backgroundColor #FFFFFF
+
+left to right direction
+
+actor 系统用户 as User
+actor GoogleGeminiAPI as GeminiAPI
+
+package "数据导入导出模块" {
+  usecase (UE1) as "上传CSV/JSON数据集"
+  usecase (UE2) as "预览数据"
+  usecase (UE3) as "导出处理结果"
+}
+
+package "数据探索与可视化模块" {
+  usecase (UA1) as "生成AI数据摘要"
+  usecase (UA2) as "查看统计特征分析"
+  usecase (UA3) as "查看特征重要性排行"
+  usecase (UA4) as "查看相关性热力图"
+  usecase (UA5) as "查看3D散点图"
+}
+
+package "缺失值补全模块" {
+  usecase (UI1) as "查看缺失值分布"
+  usecase (UI2) as "获取AI补全策略推荐"
+  usecase (UI3) as "选择补全策略"
+  usecase (UI4) as "执行缺失值补全"
+}
+
+package "数据平衡模块" {
+  usecase (UB1) as "查看类别分布"
+  usecase (UB2) as "获取AI平衡策略推荐"
+  usecase (UB3) as "选择平衡算法"
+  usecase (UB4) as "执行数据平衡"
+}
+
+package "AI助手模块" {
+  usecase (UC1) as "发起对话咨询"
+  usecase (UC2) as "获取数据问题解答"
+  usecase (UC3) as "获取处理建议"
+}
+
+package "系统通用功能" {
+  usecase (UP1) as "查看实时处理进度"
+  usecase (UP2) as "管理历史处理快照"
+  usecase (UP3) as "返回上一步骤"
+}
+
+User --> UE1
+User --> UE2
+User --> UE3
+User --> UA1
+User --> UA2
+User --> UA3
+User --> UA4
+User --> UA5
+User --> UI1
+User --> UI2
+User --> UI3
+User --> UI4
+User --> UB1
+User --> UB2
+User --> UB3
+User --> UB4
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UP1
+User --> UP2
+User --> UP3
+
+UA1 --> GeminiAPI
+UI2 --> GeminiAPI
+UB2 --> GeminiAPI
+UC1 --> GeminiAPI
+UC2 --> GeminiAPI
+
+@enduml

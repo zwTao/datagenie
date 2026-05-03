@@ -1,0 +1,93 @@
+@startuml 数据导出流程图
+skinparam backgroundColor #FFFFFF
+skinparam activity {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 11
+  BackgroundColor #fef3c7
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-10 数据导出流程图
+
+start
+:ExportView 组件挂载;
+:并行加载 IndexedDB 快照\nPromise.all([readSnapshot(ANALYSIS),\n  readSnapshot(EXPORT)]);
+note right #fef3c7
+  originalData ← ANALYSIS 快照
+  processedData ← EXPORT 快照
+  setLoading(false)
+end note
+
+if (数据加载中) then (是)
+  :显示旋转加载动画\nRefreshCw animate-spin;
+  stop
+endif
+
+:显示绿色成功状态\nCheckCircle + "处理完成！";
+
+:展示行数对比卡片;
+note right
+  原始行数: originalData.length
+  处理后行数: processedData.length
+  生成/移除数量对比
+end note
+
+if (analysisConfig.targetCol 存在\n且 topFeatures >= 3) then (是)
+  :准备 3D 散点图对比数据;
+  :等距采样 MAX_POINTS=2000\nstep = floor(N / 2000);
+  :按目标类别分组着色\ncolors[10] + symbols[6];
+
+  partition "Plotly scatter3d" {
+    :原始数据分布图\noriginalPlotRef → scatter3d;
+    note right
+      uniqueClasses → 每条 trace
+      x=feat1, y=feat2, z=feat3
+      marker.size=3, opacity=0.7
+    end note
+
+    :生成/平衡后分布图\nprocessedPlotRef → scatter3d;
+    note right
+      相同的布局配置
+      scene: aspectmode=cube
+      title: "生成/平衡后分布"
+      displayModeBar: false
+    end note
+  }
+
+else (特征不足)
+  :跳过分布对比\n不渲染3D散点图;
+endif
+
+:展示下载面板\n深色背景 download card;
+
+:用户选择下载格式;
+
+if (下载格式) then (CSV)
+  :Papa.unparse(processedData)\n转数据为CSV字符串;
+  :创建 Blob\nnew Blob([csv], {type: text/csv});
+  :URL.createObjectURL(blob)\n创建下载链接;
+  :创建 <a> 标签\n设置 download="processed_data.csv";
+  :触发 click 下载\ndocument.body.removeChild(link);
+
+else (JSON)
+  :JSON.stringify(processedData, null, 2)\n格式化 JSON;
+  :创建 Blob\nnew Blob([json], {type: application/json});
+  :创建下载链接\ndownload="processed_data.json";
+  :触发 click 下载;
+endif
+
+:释放 ObjectURL 内存;
+
+stop
+@enduml

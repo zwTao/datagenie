@@ -1,0 +1,96 @@
+@startuml 智能对话助手时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam actor {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #e0e7ff
+}
+skinparam note {
+  BorderColor #4a5568
+  FontColor #1a1a2e
+  FontSize 10
+  BackgroundColor #f8fafc
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 图5-13 智能对话助手时序图
+
+actor "用户" as User
+participant "ChatAssistant.tsx\n对话组件" as Chat
+participant "apiService.ts\nAPI服务层" as API
+participant "geminiService.ts\n本地AI引擎" as LocalAI
+queue "后端 /api/ai/chat\nFastAPI 路由" as Backend
+participant "Gemini API\nGoogle 大模型" as Gemini
+participant "DeepSeek API\n备用大模型" as DeepSeek
+
+== 1. 打开/关闭聊天 ==
+
+User -> Chat : 点击浮动按钮 toggle
+Chat -> Chat : setIsOpen(!isOpen)
+alt 打开
+  Chat -> User : 显示聊天窗口 + 问候语
+else 关闭
+  Chat -> User : 收起窗口
+end
+
+== 2. 发送消息 ==
+
+User -> Chat : 输入文本 + 按 Enter\n或点击发送按钮
+Chat -> Chat : handleSend()
+Chat -> Chat : 添加用户消息到列表\nsetMessages([..., userMsg])
+Chat -> Chat : 显示打字动画\nsetIsTyping(true)
+
+== 3. 远程 API 路径 (优先) ==
+
+Chat -> API : apiService.chatWithAgent(\n  history, userMessage, contextStats)
+API -> Backend : POST /api/ai/chat\n{ history, userMessage, contextStats }
+
+Backend -> Backend : 提取参数\n调用 chatWithAgent()
+Backend -> Gemini : Google Gemini API
+note right
+  systemInstruction + history
+  → chat.sendMessage(userMessage)
+end note
+
+alt Gemini 成功
+  Gemini --> Backend : response.text
+else Gemini 失败
+  Backend -> DeepSeek : DeepSeek API (fallback)
+  DeepSeek --> Backend : response
+end
+
+Backend --> API : { response: "..." }
+API --> Chat : 返回回复文本
+
+== 4. 本地降级路径 (备用) ==
+
+alt API 请求失败
+  Chat -> LocalAI : chatWithAgent(\n  messages, input, stats)
+  LocalAI -> Gemini : 尝试 Gemini
+  alt 成功
+    Gemini --> LocalAI : response.text
+  else 失败
+    LocalAI -> DeepSeek : DeepSeek (fallback)
+    DeepSeek --> LocalAI : response
+  end
+  LocalAI --> Chat : 返回回复文本
+end
+
+== 5. 更新界面 ==
+
+Chat -> Chat : setMessages([..., {role:model, text}])
+Chat -> Chat : setIsTyping(false)
+Chat -> User : 渲染消息气泡 + 自动滚动
+
+@enduml

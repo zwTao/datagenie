@@ -1,0 +1,71 @@
+@startuml 实时通信架构时序图
+skinparam backgroundColor #FFFFFF
+skinparam participant {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam arrow {
+  Color #1a1a2e
+  FontColor #1a1a2e
+  FontSize 11
+}
+
+title 系统实时通信架构 - WebSocket 交互时序
+
+participant "用户浏览器（前端）" as Frontend
+participant "HTTP API服务\n端口 3001" as HTTP
+participant "WebSocket服务\nws://localhost:3001" as WSServer
+participant "后端服务层\n数据处理" as Backend
+participant "Google Gemini\nAI服务" as Gemini
+
+== 1. 建立 WebSocket 连接 ==
+
+Frontend -> WSServer : new WebSocket("ws://localhost:3001")
+WSServer --> Frontend : 连接成功 (onopen)
+note right : setupWebSocket()\n维护连接池 clients[]
+
+== 2. 发起数据处理请求 ==
+
+Frontend -> HTTP : POST /api/balance\n{ data, method: "smote", params }
+HTTP -> Backend : 调用 balancingService.execute()
+Backend -> WSServer : 获取当前会话连接引用
+note right : sendProgressUpdate\n获取WebSocket连接
+
+== 3. WebSocket 实时进度推送 ==
+
+Backend -> WSServer : sendProgressUpdate({ progress: 10, message: "开始SMOTE处理..." })
+WSServer --> Frontend : { type: "progress", progress: 10, message: "..." }
+note right : Frontend更新进度条\nProcessingModal显示10%
+
+Backend -> WSServer : sendProgressUpdate({ progress: 30, message: "正在计算KNN近邻..." })
+WSServer --> Frontend : { type: "progress", progress: 30, message: "..." }
+
+Backend -> WSServer : sendProgressUpdate({ progress: 60, message: "正在生成合成样本..." })
+WSServer --> Frontend : { type: "progress", progress: 60, message: "..." }
+
+Backend -> WSServer : sendProgressUpdate({ progress: 90, message: "正在平衡类别分布..." })
+WSServer --> Frontend : { type: "progress", progress: 90, message: "..." }
+
+== 4. 任务完成 ==
+
+Backend -> WSServer : sendProgressUpdate({ progress: 100, message: "任务完成!" })
+WSServer --> Frontend : { type: "progress", progress: 100, message: "任务完成!" }
+
+HTTP --> Frontend : 200 OK\n{ success: true, data: balancedDataset }
+note right : Frontend更新全局状态\n并添加历史快照
+
+== 5. 连接健康检查 ==
+
+Frontend -> WSServer : { type: "ping" }
+WSServer --> Frontend : { type: "pong" }
+
+== 6. 连接断开与重连 ==
+
+Frontend -> WSServer : 网络异常断开
+WSServer -> Frontend : 清理连接引用
+Frontend -> WSServer : 自动重连 (onerror -> 重试)
+WSServer --> Frontend : 重新建立连接
+
+@enduml

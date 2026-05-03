@@ -1,0 +1,82 @@
+@startuml 容错与本地降级架构
+skinparam backgroundColor #FFFFFF
+skinparam component {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #f0f4ff
+}
+skinparam node {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 14
+  FontStyle bold
+  BackgroundColor #e0e7ff
+}
+skinparam database {
+  BorderColor #1a1a2e
+  FontColor #1a1a2e
+  FontSize 12
+  BackgroundColor #fef3c7
+}
+
+title 系统容错与本地降级架构
+
+node "用户操作" as UserOp {
+  component "用户发起数据处理请求" as UserRequest
+}
+
+node "前端容错层 try-catch-finally" as FrontendFT {
+  component "调用后端API" as APICall
+  component "请求是否成功" as CheckSuccess
+  component "接收后端返回的处理结果" as SuccessResult
+  component "捕获异常 catch(error)" as CatchError
+  component "动态导入本地算法 dataUtils.ts" as LoadLocal
+  component "在浏览器本地执行算法" as ExecuteLocal
+  component "显示降级使用本地处理模式" as ShowMessage
+}
+
+node "数据保护机制" as DataProtection {
+  database "历史快照 snapshots[]" as Snapshots
+  database "IndexedDB 本地持久化" as IndexedDB
+  database "LocalStorage 用户配置缓存" as LocalStorage
+  database "AI响应缓存" as AICache
+  component "每步操作前自动快照" as AutoSnapshot
+  component "最多50步历史回溯" as UndoHistory
+  component "恢复上次工作状态" as RestoreState
+}
+
+node "后端容错" as BackendFT {
+  component "全局异常处理中间件" as ErrorMiddleware
+  component "输入参数校验" as ValidateInput
+  component "AI服务重试机制" as AIRetry
+  component "统一错误响应" as ErrorResponse
+}
+
+UserRequest --> APICall
+APICall --> CheckSuccess
+
+CheckSuccess --> SuccessResult : 成功
+CheckSuccess --> CatchError : 网络或服务器异常
+
+CatchError --> LoadLocal
+LoadLocal --> ExecuteLocal
+ExecuteLocal --> ShowMessage
+ShowMessage --> SuccessResult
+
+SuccessResult --> AutoSnapshot
+AutoSnapshot --> Snapshots
+Snapshots --> UndoHistory
+Snapshots --> RestoreState
+RestoreState --> IndexedDB
+RestoreState --> LocalStorage
+APICall --> AICache
+
+BackendFT --> ErrorMiddleware
+ErrorMiddleware --> ValidateInput
+ErrorMiddleware --> AIRetry
+AIRetry --> ErrorResponse
+
+ErrorResponse ..> CatchError : 触发
+
+@enduml
